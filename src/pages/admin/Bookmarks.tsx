@@ -3,11 +3,12 @@
  * NOTE: 恢复拖拽排序，去掉多余的复选框，表单双列布局
  */
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useData, type Category, type Bookmark } from '../../context/DataContext.tsx';
-import { 
-  Plus, Edit2, Trash2, Search, 
-  Link as LinkIcon, GripVertical 
+import {
+  Plus, Edit2, Trash2, Search,
+  Link as LinkIcon, GripVertical,
+  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { Reorder, useDragControls } from 'motion/react';
 import { TRANSLATIONS } from '../../i18n/translations.ts';
@@ -233,10 +234,125 @@ function BookmarkRowItem({
   );
 }
 
+// ================= 分页控件 =================
+function Pagination({
+  page,
+  pageSize,
+  total,
+  onPage,
+  onPageSize,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (p: number) => void;
+  onPageSize: (n: number) => void;
+}) {
+  const [sizeInput, setSizeInput] = useState(String(pageSize));
+  const [jumpInput, setJumpInput] = useState('');
+
+  useEffect(() => setSizeInput(String(pageSize)), [pageSize]);
+  useEffect(() => setJumpInput(''), [page, total]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+
+  // 生成带省略号的页码列表
+  const pageList = useMemo(() => {
+    const out: (number | string)[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) out.push(i);
+    } else {
+      out.push(1);
+      if (page > 4) out.push('…');
+      const start = Math.max(2, page - 1);
+      const end = Math.min(totalPages - 1, page + 1);
+      for (let i = start; i <= end; i++) out.push(i);
+      if (page < totalPages - 3) out.push('…');
+      out.push(totalPages);
+    }
+    return out;
+  }, [totalPages, page]);
+
+  const commitSize = () => {
+    const n = parseInt(sizeInput, 10);
+    if (Number.isFinite(n) && n > 0) onPageSize(n);
+    else setSizeInput(String(pageSize));
+  };
+
+  const commitJump = () => {
+    const n = parseInt(jumpInput, 10);
+    if (Number.isFinite(n) && n >= 1) onPage(Math.min(n, totalPages));
+    setJumpInput('');
+  };
+
+  const btn = 'p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors';
+
+  return (
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/40">
+      {/* 每页数量 + 统计 */}
+      <div className="flex items-center gap-2 text-sm text-slate-500">
+        <span>共 <b className="text-slate-700">{total}</b> 条，当前显示 {from}-{to}</span>
+        <span className="text-slate-300 mx-1">|</span>
+        <span>每页</span>
+        <input
+          type="number"
+          min={1}
+          className="w-16 px-2 py-1 border border-slate-200 rounded-lg text-sm text-center outline-none focus:ring-2 focus:ring-blue-500"
+          value={sizeInput}
+          onChange={(e) => setSizeInput(e.target.value)}
+          onBlur={commitSize}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        />
+        <span>条</span>
+      </div>
+
+      {/* 页码导航 */}
+      <div className="flex items-center gap-1.5">
+        <button className={btn} title="首页" onClick={() => onPage(1)} disabled={page <= 1}><ChevronsLeft className="w-4 h-4" /></button>
+        <button className={btn} title="上一页" onClick={() => onPage(page - 1)} disabled={page <= 1}><ChevronLeft className="w-4 h-4" /></button>
+
+        {pageList.map((p, idx) =>
+          typeof p === 'number' ? (
+            <button
+              key={p}
+              onClick={() => onPage(p)}
+              className={`min-w-8 px-2 py-1 rounded-lg text-sm font-medium transition-colors ${
+                p === page ? 'bg-blue-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >{p}</button>
+          ) : (
+            <span key={`e-${idx}`} className="px-1 text-slate-400">…</span>
+          )
+        )}
+
+        <button className={btn} title="下一页" onClick={() => onPage(page + 1)} disabled={page >= totalPages}><ChevronRight className="w-4 h-4" /></button>
+        <button className={btn} title="末页" onClick={() => onPage(totalPages)} disabled={page >= totalPages}><ChevronsRight className="w-4 h-4" /></button>
+
+        <span className="text-sm text-slate-400 ml-2 hidden md:inline">跳至</span>
+        <input
+          type="number"
+          min={1}
+          max={totalPages}
+          className="hidden md:block w-14 px-2 py-1 border border-slate-200 rounded-lg text-sm text-center outline-none focus:ring-2 focus:ring-blue-500"
+          value={jumpInput}
+          onChange={(e) => setJumpInput(e.target.value)}
+          onBlur={commitJump}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+          placeholder={String(page)}
+        />
+        <span className="text-sm text-slate-400 hidden md:inline">页</span>
+      </div>
+    </div>
+  );
+}
+
 // ================= 主页面 =================
 export default function Bookmarks({ defaultView = 'categories' }: { defaultView?: 'categories' | 'bookmarks' }) {
-  const { 
-    state, 
+  const {
+    state,
+    updateSettings,
     addCategory, updateCategory, deleteCategory, setCategoriesOrder,
     addBookmark, updateBookmark, deleteBookmark, moveBookmark
   } = useData();
@@ -244,7 +360,17 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
 
   const activeView = defaultView;
   const [searchQuery, setSearchQuery] = useState('');
+
+  // --- 分页状态 ---
+  const [page, setPage] = useState(1);
+  // 每页数量持久化到全局设置，用户可自由修改（至少 1 条）
+  const pageSize = Math.max(1, state.settings.bookmarkPageSize || 20);
+  const setPageSize = (n: number) => {
+    updateSettings({ bookmarkPageSize: Math.max(1, n) });
+    setPage(1);
+  };
   
+
   // --- 模态框状态 ---
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isBookmarkModalOpen, setIsBookmarkModalOpen] = useState(false);
@@ -269,27 +395,52 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
     );
   }, [state.categories]);
 
-  const filteredBookmarks = useMemo(() => 
-    allBookmarks.filter(b => 
-      b.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+  const filteredBookmarks = useMemo(() =>
+    allBookmarks.filter(b =>
+      b.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       b.url.toLowerCase().includes(searchQuery.toLowerCase()) ||
       b.categoryName.toLowerCase().includes(searchQuery.toLowerCase())
-    ), 
+    ),
   [allBookmarks, searchQuery]);
+
+  // --- 分页计算 ---
+  const totalPages = Math.max(1, Math.ceil(filteredBookmarks.length / pageSize));
+  // 搜索或数据量变化导致页码越界时，自动回到最后一页
+  useEffect(() => {
+    setPage(p => Math.min(p, totalPages));
+  }, [totalPages]);
+  const currentPage = Math.min(page, totalPages);
+  const pageBookmarks = useMemo(
+    () => filteredBookmarks.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredBookmarks, currentPage, pageSize]
+  );
+  const handleSearchChange = (v: string) => {
+    setSearchQuery(v);
+    setPage(1);
+  };
 
   // --- 拖拽排序处理 ---
   const handleCategoriesReorder = (newItems: Category[]) => {
     setCategoriesOrder(newItems);
   };
 
-  const handleBookmarksReorder = (newItems: any[]) => {
-    const newCategories = state.categories.map(cat => {
-      const catBookmarks = newItems.filter(b => b.categoryId === cat.id).map(b => {
-        const { categoryId, categoryName, ...bookmark } = b;
-        return bookmark;
-      });
-      return { ...cat, bookmarks: catBookmarks };
+  const handleBookmarksReorder = (newPageItems: any[]) => {
+    // 当前页只是全部书签的一个切片。拖拽只应改变这一页内的顺序，
+    // 其它页（以及被搜索过滤掉）的书签必须保持原位，否则会丢失数据。
+    // 做法：遍历完整有序列表，遇到属于当前页的书签时，按新顺序依次替换。
+    const pageKeys = new Set(pageBookmarks.map(b => `${b.categoryId}::${b.id}`));
+    let idx = 0;
+    const newFullList = allBookmarks.map(b => {
+      const key = `${b.categoryId}::${b.id}`;
+      return pageKeys.has(key) ? newPageItems[idx++] : b;
     });
+
+    const newCategories = state.categories.map(cat => ({
+      ...cat,
+      bookmarks: newFullList
+        .filter(b => b.categoryId === cat.id)
+        .map(({ categoryId, categoryName, ...bookmark }) => bookmark),
+    }));
     setCategoriesOrder(newCategories);
   };
 
@@ -346,7 +497,7 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
               placeholder={activeView === 'categories' ? "搜索分类..." : "搜索标题、链接或分类..."}
               className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
             />
           </div>
           
@@ -400,8 +551,8 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
                 <div className="text-center">操作</div>
               </div>
               <div className="flex-1">
-                <Reorder.Group axis="y" values={filteredBookmarks} onReorder={handleBookmarksReorder}>
-                  {filteredBookmarks.map(bm => (
+                <Reorder.Group axis="y" values={pageBookmarks} onReorder={handleBookmarksReorder}>
+                  {pageBookmarks.map(bm => (
                     <BookmarkRowItem
                       key={`${bm.id}-${bm.categoryId}`}
                       bookmark={bm}
@@ -411,8 +562,16 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
                     />
                   ))}
                 </Reorder.Group>
-                {filteredBookmarks.length === 0 && <div className="p-10 text-center text-slate-400">暂无书签</div>}
+                {pageBookmarks.length === 0 && <div className="p-10 text-center text-slate-400">{searchQuery ? '没有匹配的书签' : '暂无书签'}</div>}
               </div>
+              {/* 分页控件 */}
+              <Pagination
+                page={currentPage}
+                pageSize={pageSize}
+                total={filteredBookmarks.length}
+                onPage={setPage}
+                onPageSize={setPageSize}
+              />
             </>
           )}
         </div>

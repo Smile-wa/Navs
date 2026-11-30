@@ -67,6 +67,8 @@ export interface Settings {
   cardHeight?: number;
   /** 前台书签卡片宽度（px，120-400） */
   cardWidth?: number;
+  /** 后台书签管理：每页显示的书签数量（用户可自由设置） */
+  bookmarkPageSize?: number;
 }
 
 export interface AppState {
@@ -112,6 +114,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // ===== 前台卡片尺寸 =====
   cardHeight: 80,
   cardWidth: 240,
+  // ===== 后台书签管理分页 =====
+  bookmarkPageSize: 20,
 };
 
 const defaultState: AppState = {
