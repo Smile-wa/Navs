@@ -610,67 +610,96 @@ export default function Home() {
                     </span>
                   </h2>
 
-                  {/* 卡片列表：移动端每行 2 个，桌面端固定宽度 */}
-                  <div className={`flex flex-wrap w-full min-w-0 ${isMobile ? 'gap-3' : 'gap-4 sm:gap-5 px-1'}`}>
-                    {category.bookmarks.map((bookmark) => (
-                      <a
-                        key={bookmark.id}
-                        href={bookmark.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onContextMenu={(e) => handleContextMenu(e, bookmark)}
-                        // 调整了内边距，让卡片更饱满
-                        className={`flex items-center rounded-2xl glass hover:bg-white/10 hover:-translate-y-0.5 hover:border-white/15 transition-all duration-300 group min-w-0 ${
-                          isMobile ? 'p-3.5' : 'p-4'
-                        }`}
-                        style={{
-                          width: typeof cardWidth === 'number' ? `${cardWidth}px` : cardWidth,
-                          height: `${cardHeight}px`,
-                          maxWidth: '100%',
-                        }}
-                      >
-                        {/* === 优化后的图标区域：浅色半透明背景 === */}
-                        <div
-                          className="rounded-[14px] bg-white/10 flex items-center justify-center group-hover:bg-white/15 transition-colors duration-300 shrink-0 shadow-sm border border-white/10"
+                  {/* 卡片列表 / 紧凑宫格：由该分类的 layout 决定 */}
+                  {category.layout === 'grid' ? (
+                    /* ===== 紧凑宫格：图标在上、标题在下，密集排列 ===== */
+                    <div className={`grid w-full min-w-0 ${
+                      isMobile
+                        ? 'grid-cols-4 gap-2.5'
+                        : 'grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-3 px-1'
+                    }`}>
+                      {category.bookmarks.map((bookmark) => (
+                        <a
+                          key={bookmark.id}
+                          href={bookmark.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={bookmark.title}
+                          onContextMenu={(e) => handleContextMenu(e, bookmark)}
+                          className="flex flex-col items-center justify-center gap-2 rounded-2xl glass hover:bg-white/10 hover:-translate-y-0.5 hover:border-white/15 transition-all duration-300 group min-w-0 p-3 aspect-square"
+                        >
+                          <div className="w-11 h-11 rounded-[14px] bg-white/10 flex items-center justify-center group-hover:bg-white/15 transition-colors duration-300 shrink-0 shadow-sm border border-white/10">
+                            {renderIcon(bookmark.icon, bookmark.url, 'w-6 h-6')}
+                          </div>
+                          <span className="w-full text-center text-white/85 font-medium truncate text-xs group-hover:text-white transition-colors">
+                            {bookmark.title}
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  ) : (
+                    /* ===== 展开卡片：图标 + 标题 + 描述，桌面端固定宽度 ===== */
+                    <div className={`flex flex-wrap w-full min-w-0 ${isMobile ? 'gap-3' : 'gap-4 sm:gap-5 px-1'}`}>
+                      {category.bookmarks.map((bookmark) => (
+                        <a
+                          key={bookmark.id}
+                          href={bookmark.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onContextMenu={(e) => handleContextMenu(e, bookmark)}
+                          // 调整了内边距，让卡片更饱满
+                          className={`flex items-center rounded-2xl glass hover:bg-white/10 hover:-translate-y-0.5 hover:border-white/15 transition-all duration-300 group min-w-0 ${
+                            isMobile ? 'p-3.5' : 'p-4'
+                          }`}
                           style={{
-                            width: `${iconBoxSize * 1.2}px`, 
-                            height: `${iconBoxSize * 1.2}px`,
-                            marginRight: isMobile ? '12px' : '16px', 
+                            width: typeof cardWidth === 'number' ? `${cardWidth}px` : cardWidth,
+                            height: `${cardHeight}px`,
+                            maxWidth: '100%',
                           }}
                         >
-                          {renderIcon(
-                            bookmark.icon,
-                            bookmark.url,
-                            // 显著放大了图标本身
-                            cardHeight < 70 ? 'w-6 h-6' : cardHeight < 110 ? 'w-8 h-8' : 'w-10 h-10' 
-                          )}
-                        </div>
-                        
-                        {/* === 文字区域：更大更饱满 === */}
-                        <div className="flex-1 min-w-0 flex flex-col justify-center">
-                          <p
-                            className="font-bold text-white group-hover:text-white transition-colors duration-300 truncate"
-                            style={{ fontSize: `${titleFontPx * 1.1}px` }}
+                          {/* === 优化后的图标区域：浅色半透明背景 === */}
+                          <div
+                            className="rounded-[14px] bg-white/10 flex items-center justify-center group-hover:bg-white/15 transition-colors duration-300 shrink-0 shadow-sm border border-white/10"
+                            style={{
+                              width: `${iconBoxSize * 1.2}px`, 
+                              height: `${iconBoxSize * 1.2}px`,
+                              marginRight: isMobile ? '12px' : '16px', 
+                            }}
                           >
-                            {bookmark.title}
-                          </p>
-                          {bookmark.description && (
+                            {renderIcon(
+                              bookmark.icon,
+                              bookmark.url,
+                              // 显著放大了图标本身
+                              cardHeight < 70 ? 'w-6 h-6' : cardHeight < 110 ? 'w-8 h-8' : 'w-10 h-10' 
+                            )}
+                          </div>
+                          
+                          {/* === 文字区域：更大更饱满 === */}
+                          <div className="flex-1 min-w-0 flex flex-col justify-center">
                             <p
-                              className="text-white/60 tracking-wide mt-1 truncate"
-                              style={{ fontSize: `${descFontPx * 1.05}px` }}
+                              className="font-bold text-white group-hover:text-white transition-colors duration-300 truncate"
+                              style={{ fontSize: `${titleFontPx * 1.1}px` }}
                             >
-                              {bookmark.description}
+                              {bookmark.title}
                             </p>
+                            {bookmark.description && (
+                              <p
+                                className="text-white/60 tracking-wide mt-1 truncate"
+                                style={{ fontSize: `${descFontPx * 1.05}px` }}
+                              >
+                                {bookmark.description}
+                              </p>
+                            )}
+                          </div>
+                          
+                          {/* 外链图标 */}
+                          {!isMobile && (
+                            <ExternalLink className="w-4 h-4 text-white/0 group-hover:text-white/30 transition-all duration-300 shrink-0 ml-2" />
                           )}
-                        </div>
-                        
-                        {/* 外链图标 */}
-                        {!isMobile && (
-                          <ExternalLink className="w-4 h-4 text-white/0 group-hover:text-white/30 transition-all duration-300 shrink-0 ml-2" />
-                        )}
-                      </a>
-                    ))}
-                  </div>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </section>
               ))
             )}

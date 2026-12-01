@@ -116,6 +116,7 @@ function CategoryRowItem({
             </div>
             <div className="text-xs text-slate-400 mt-1 flex gap-4">
               <span>{category.bookmarks.length} 个直属书签</span>
+              <span>{category.layout === 'grid' ? '紧凑宫格' : '展开卡片'}</span>
             </div>
           </div>
         </div>
@@ -378,7 +379,7 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
   const [editingBookmark, setEditingBookmark] = useState<{ b: Bookmark; catId: string } | null>(null);
   
   // --- 表单状态 ---
-  const [categoryForm, setCategoryForm] = useState({ title: '', icon: 'Folder', isHidden: false });
+  const [categoryForm, setCategoryForm] = useState<{ title: string; icon: string; isHidden: boolean; layout: 'card' | 'grid' }>({ title: '', icon: 'Folder', isHidden: false, layout: 'card' });
   const [bookmarkForm, setBookmarkForm] = useState<Partial<Bookmark> & { categoryId?: string }>({});
   
   // --- 确认弹窗 ---
@@ -502,7 +503,7 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
           </div>
           
           {activeView === 'categories' ? (
-            <button onClick={() => { setEditingCategory(null); setCategoryForm({ title: '', icon: 'Folder', isHidden: false }); setIsCategoryModalOpen(true); }} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 flex items-center gap-2 whitespace-nowrap">
+            <button onClick={() => { setEditingCategory(null); setCategoryForm({ title: '', icon: 'Folder', isHidden: false, layout: 'card' }); setIsCategoryModalOpen(true); }} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 flex items-center gap-2 whitespace-nowrap">
               <Plus className="w-4 h-4" /> 新增分类
             </button>
           ) : (
@@ -529,7 +530,7 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
                     <CategoryRowItem
                       key={cat.id}
                       category={cat}
-                      onEdit={() => { setEditingCategory(cat); setCategoryForm({ title: cat.title, icon: cat.icon, isHidden: cat.isHidden || false }); setIsCategoryModalOpen(true); }}
+                      onEdit={() => { setEditingCategory(cat); setCategoryForm({ title: cat.title, icon: cat.icon, isHidden: cat.isHidden || false, layout: cat.layout || 'card' }); setIsCategoryModalOpen(true); }}
                       onAddBookmark={() => openAddBookmark(cat.id)}
                       onDelete={() => setConfirmModal({ isOpen: true, title: '删除分类', message: `确定删除分类「${cat.title}」及其所有书签吗？`, onConfirm: () => deleteCategory(cat.id) })}
                       onDragEnd={() => {}}
@@ -719,6 +720,29 @@ export default function Bookmarks({ defaultView = 'categories' }: { defaultView?
                 value={categoryForm.icon}
                 onChange={(icon) => setCategoryForm({ ...categoryForm, icon })}
               />
+              <div>
+                <label className="text-sm font-medium text-slate-700">展示布局</label>
+                <div className="grid grid-cols-2 gap-2 mt-1.5">
+                  {([
+                    { value: 'card', label: '展开卡片', desc: '图标 + 标题 + 描述' },
+                    { value: 'grid', label: '紧凑宫格', desc: '密集图标，一屏更多' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setCategoryForm({ ...categoryForm, layout: opt.value })}
+                      className={`flex flex-col items-start p-3 rounded-xl border-2 text-left transition-colors ${
+                        categoryForm.layout === opt.value
+                          ? 'border-blue-500 bg-blue-50'
+                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                    >
+                      <span className={`text-sm font-semibold ${categoryForm.layout === opt.value ? 'text-blue-700' : 'text-slate-700'}`}>{opt.label}</span>
+                      <span className="text-[11px] text-slate-400 mt-0.5">{opt.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={categoryForm.isHidden} onChange={e => setCategoryForm({...categoryForm, isHidden: e.target.checked})} className="w-4 h-4 rounded border-slate-300 text-blue-600" />
                 <span className="text-sm text-slate-600">仅登录可见（私密）</span>
