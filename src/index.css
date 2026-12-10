@@ -43,6 +43,8 @@ html, body, #root {
   padding: 0;
   min-height: 100vh;
   width: 100%;
+  /* 背景与玻璃层按 100vw 铺满（含滚动条占位），避免右侧出现未覆盖的窄条 */
+  overflow-x: hidden;
 }
 
 /* ========================================= */
@@ -207,6 +209,18 @@ main::-webkit-scrollbar-thumb:hover {
   -webkit-backdrop-filter: blur(32px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+/* 整屏玻璃底：侧边栏与内容区共用同一块毛玻璃，边缘与中间都不留缝 */
+.glass-shell {
+  /* 100vw 包含滚动条宽度，确保毛玻璃一直铺到视口最右侧 */
+  width: 100vw;
+  height: 100vh;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 100%),
+    rgba(16, 18, 24, var(--glass-opacity));
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
 }
 
 /* ========================================= */

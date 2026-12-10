@@ -87,7 +87,7 @@ export const PRESET_SEARCH_ENGINES = [
 
 /** 默认个性化设置 */
 export const DEFAULT_SETTINGS: Settings = {
-  siteName: 'YuNest',
+  siteName: 'Navs',
   siteLogo: '',
   wallpaperType: 'fixed',
   wallpaperUrl: 'https://img.072199.xyz/file/wallpaper/1773289345749.webp',

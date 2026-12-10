@@ -4,7 +4,7 @@
  *       已适配桌面端 / 平板 / 手机三档，卡片图标与文字比例已优化
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useData, PRESET_SEARCH_ENGINES } from '../context/DataContext.tsx';
 import {
   Settings as SettingsIcon,
@@ -17,7 +17,10 @@ import {
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
-  Menu
+  Menu,
+  Plus,
+  Trash2,
+  Link2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import * as Icons from 'lucide-react';
@@ -27,6 +30,7 @@ import { WeatherWidget } from '../components/widgets/WeatherWidget.tsx';
 import { getFaviconProxyUrl, normalizeIconUrl } from '../lib/favicon.ts';
 import { isEmojiIcon, isIconifyIcon } from '../lib/icon.ts';
 import { FaviconImg } from '../components/FaviconImg.tsx';
+import ConfirmModal from '../components/ConfirmModal.tsx';
 import { Icon } from '@iconify/react';
 
 
@@ -75,7 +79,7 @@ function useIsMobile(breakpoint: number = 768) {
 }
 
 export default function Home() {
-  const { state, isReady } = useData();
+  const { state, isReady, addBookmark, deleteBookmark } = useData();
   const { settings, categories, widgets = [] } = state;
   const t = TRANSLATIONS[settings.language || 'zh-CN'];
   const navigate = useNavigate();
@@ -90,7 +94,17 @@ export default function Home() {
   const [isPageScrolled, setIsPageScrolled] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => sessionStorage.getItem('yunest_auth') === 'true');
   const [isBgLoaded, setIsBgLoaded] = useState(false);
-  const [contextMenu, setContextMenu] = useState<{ x: number, y: number, bookmark: any } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number, y: number, bookmark: any, categoryId: string } | null>(null);
+
+  // ====== 登录后：分组快捷管理链接 ======
+  const [categoryMenu, setCategoryMenu] = useState<{ x: number, y: number, categoryId: string } | null>(null);
+  const [quickAddCategoryId, setQuickAddCategoryId] = useState<string | null>(null);
+  const [deleteLinksCategoryId, setDeleteLinksCategoryId] = useState<string | null>(null);
+  const [quickForm, setQuickForm] = useState<{ title: string; url: string; icon: string; description: string }>({ title: '', url: '', icon: '', description: '' });
+  const [confirmDelete, setConfirmDelete] = useState<{ categoryId: string; bookmarkId: string; title: string } | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressStart = useRef<{ x: number; y: number } | null>(null);
+  const suppressCategoryClick = useRef(false);
 
   const [activeSidebarId, setActiveSidebarId] = useState<string>('all');
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -151,20 +165,97 @@ export default function Home() {
     }];
   }, [widgets, settings.showWeather, settings.weatherLocation, settings.weatherTransparent]);
 
-  const handleContextMenu = (e: React.MouseEvent, bookmark: any) => {
-    if (bookmark.lanUrl) {
+  /** 登录状态下的分组右键菜单（仅管理员可用） */
+  const openCategoryMenu = (e: React.MouseEvent, categoryId: string) => {
+    if (!isAdmin) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setCategoryMenu({ x: e.clientX, y: e.clientY, categoryId });
+  };
+
+  /** 移动端长按分组：等价于右键 */
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    longPressStart.current = null;
+  };
+
+  const categoryTouchHandlers = (categoryId: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      clearLongPress();
+      suppressCategoryClick.current = false;
+      if (!isAdmin || e.pointerType === 'mouse') return;
+      const { clientX, clientY } = e;
+      longPressStart.current = { x: clientX, y: clientY };
+      longPressTimer.current = window.setTimeout(() => {
+        longPressTimer.current = null;
+        suppressCategoryClick.current = true;
+        setContextMenu(null);
+        setCategoryMenu({ x: clientX, y: clientY, categoryId });
+        if (navigator.vibrate) navigator.vibrate(30);
+      }, 550);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const start = longPressStart.current;
+      if (!start) return;
+      if (Math.abs(e.clientX - start.x) > 10 || Math.abs(e.clientY - start.y) > 10) clearLongPress();
+    },
+    onPointerUp: clearLongPress,
+    onPointerCancel: clearLongPress,
+  });
+
+  const handleContextMenu = (e: React.MouseEvent, bookmark: any, categoryId: string) => {
+    // 阻止冒泡到分组，避免在书签卡片上右键同时弹出分组菜单
+    e.stopPropagation();
+    if (bookmark.lanUrl || isAdmin) {
       e.preventDefault();
-      setContextMenu({ x: e.clientX, y: e.clientY, bookmark });
+      setCategoryMenu(null);
+      setContextMenu({ x: e.clientX, y: e.clientY, bookmark, categoryId });
     }
   };
 
+  /** 快速添加：标题与网址必填，图标自动抓取 */
+  const handleQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const categoryId = quickAddCategoryId;
+    const rawUrl = quickForm.url.trim();
+    if (!categoryId || !quickForm.title.trim() || !rawUrl) return;
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    addBookmark(categoryId, {
+      title: quickForm.title.trim(),
+      url,
+      description: quickForm.description.trim() || undefined,
+      icon: quickForm.icon.trim() || getFaviconProxyUrl(url),
+      itemType: 'link',
+    });
+    setQuickAddCategoryId(null);
+    setQuickForm({ title: '', url: '', icon: '', description: '' });
+  };
+
   useEffect(() => {
-    const handleCloseMenu = () => setContextMenu(null);
+    const handleCloseMenu = () => {
+      setContextMenu(null);
+      setCategoryMenu(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setContextMenu(null);
+      setCategoryMenu(null);
+      setQuickAddCategoryId(null);
+      setDeleteLinksCategoryId(null);
+      setConfirmDelete(null);
+    };
     window.addEventListener('click', handleCloseMenu);
     window.addEventListener('scroll', handleCloseMenu);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('click', handleCloseMenu);
       window.removeEventListener('scroll', handleCloseMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
     };
   }, []);
 
@@ -247,7 +338,7 @@ export default function Home() {
       <div className="fixed inset-0 z-[1000] bg-[#0a0a0a] flex flex-col items-center justify-center">
         <div className="relative">
           <div className="text-3xl font-extralight tracking-[0.5em] text-white/90 uppercase animate-pulse">
-            {settings.siteName || 'YuNest'}
+            {settings.siteName || 'Navs'}
           </div>
           <div className="mt-8 w-48 h-[1px] bg-white/10 relative overflow-hidden">
             <div className="absolute inset-0 bg-white/40 animate-loading-bar" />
@@ -346,8 +437,16 @@ export default function Home() {
               return (
                 <div
                   key={category.id}
-                  onClick={() => handleSelectCategory(category.id)}
-                  title={collapsed ? category.title : undefined}
+                  onClick={() => {
+                    if (suppressCategoryClick.current) {
+                      suppressCategoryClick.current = false;
+                      return;
+                    }
+                    handleSelectCategory(category.id);
+                  }}
+                  onContextMenu={(e) => openCategoryMenu(e, category.id)}
+                  {...categoryTouchHandlers(category.id)}
+                  title={isAdmin ? t.groupMenuHint : (collapsed ? category.title : undefined)}
                   className={`flex items-center justify-center w-full px-3 py-3 rounded-2xl cursor-pointer transition-all duration-300 group flex-shrink-0 ${
                     isActive
                       ? 'bg-white/15 text-white shadow-lg border border-white/10'
@@ -413,11 +512,14 @@ export default function Home() {
   };
 
   const sidebarWidth = isCollapsed ? 'w-[72px]' : 'w-[230px]';
+  const menuCategory = categoryMenu ? categories.find(c => c.id === categoryMenu.categoryId) : undefined;
+  const quickAddCategory = quickAddCategoryId ? categories.find(c => c.id === quickAddCategoryId) : undefined;
+  const deleteLinksCategory = deleteLinksCategoryId ? categories.find(c => c.id === deleteLinksCategoryId) : undefined;
 
   return (
     <div className="text-white min-h-screen font-sans selection:bg-white/20 relative">
       {/* 背景壁纸层 */}
-      <div className="fixed inset-0 z-0 overflow-hidden bg-[#0a0a0a]"
+      <div className="fixed left-0 top-0 w-screen h-screen z-0 overflow-hidden bg-[#0a0a0a]"
         style={settings.wallpaperType === 'color' ? { backgroundColor: settings.backgroundColor } : {}}>
         {settings.wallpaperType !== 'color' && !isBgLoaded && (
           <div className="absolute inset-0 bg-gradient-to-br from-[#1a1c2c] via-[#4a192c] to-[#121212] animate-pulse opacity-40" />
@@ -447,6 +549,9 @@ export default function Home() {
             }} />
         )}
       </div>
+
+      {/* 整屏玻璃底：侧边栏与内容区共用同一块毛玻璃，避免边缘与中间出现缝隙 */}
+      <div className="glass-shell fixed left-0 top-0 z-[5] pointer-events-none" />
 
       {/* 页面右上角固定天气组件：桌面端离开页面顶部后自动收成小图标，避免滚动时遮挡内容 */}
       {cornerWeatherList.length > 0 && (
@@ -479,8 +584,8 @@ export default function Home() {
         </button>
       </div>
 
-      {/* 桌面端侧边栏：悬浮玻璃面板 + 圆角 */}
-      <aside className={`hidden md:flex fixed left-3 top-3 bottom-3 z-30 flex-col overflow-hidden rounded-3xl glass shadow-2xl transition-all duration-300 ease-in-out ${sidebarWidth}`}>
+      {/* 桌面端侧边栏：与内容区共用整屏玻璃底，右侧仅一条分隔线 */}
+      <aside className={`hidden md:flex fixed left-0 top-0 bottom-0 z-30 flex-col overflow-hidden border-r border-white/10 transition-all duration-300 ease-in-out ${sidebarWidth}`}>
         {renderSidebarContent(false)}
       </aside>
 
@@ -509,18 +614,18 @@ export default function Home() {
         </div>
       </aside>
 
-      {/* 右侧主内容区：悬浮玻璃面板 + 圆角 */}
+      {/* 右侧主内容区：与侧边栏直接拼接，四周不再留缝 */}
       <div
         className={`relative z-10 flex min-h-screen transition-all duration-300 ${
-          !isMobile && (isCollapsed ? 'md:pl-[84px]' : 'md:pl-[242px]')
+          !isMobile && (isCollapsed ? 'md:pl-[72px]' : 'md:pl-[230px]')
         } w-full`}
         style={{ minWidth: 0 }}
       >
         <main
-          className={`flex-1 flex flex-col items-center justify-start w-full glass shadow-2xl overflow-hidden ${
+          className={`flex-1 flex flex-col items-center justify-start w-full overflow-hidden ${
             isMobile
-              ? 'mx-2 my-3 rounded-3xl min-h-[calc(100vh-1.5rem)] px-3 pt-20 pb-6'
-              : 'mx-3 my-3 rounded-3xl min-h-[calc(100vh-1.5rem)] px-4 sm:px-6 pt-10 sm:pt-12 pb-8'
+              ? 'min-h-screen px-3 pt-20 pb-6'
+              : 'min-h-screen px-4 sm:px-6 pt-8 sm:pt-10 pb-8'
           }`}
           style={{ minWidth: 0 }}
         >
@@ -586,7 +691,7 @@ export default function Home() {
           )}
 
           {/* 书签分组 */}
-          <div className={`w-full flex flex-col pb-24 px-0 sm:px-1 ${isMobile ? 'gap-10' : 'gap-14'}`}>
+          <div className={`w-full flex flex-col pb-20 px-0 sm:px-1 ${isMobile ? 'gap-8' : 'gap-10'}`}>
             {visibleCategories.length === 0 ? (
               <div className="text-center text-white/40 text-base py-20 animate-fade-in">
                 暂无分类内容
@@ -596,10 +701,17 @@ export default function Home() {
                 <section
                   key={category.id}
                   id={`category-${category.id}`}
+                  onContextMenu={(e) => openCategoryMenu(e, category.id)}
                   className="animate-fade-in-scale scroll-mt-6"
                   style={{ animationDelay: `${0.4 + catIndex * 0.1}s` }}
                 >
-                  <h2 className={`font-bold flex items-center gap-3 ${isMobile ? 'text-sm px-1 mb-4' : 'text-base sm:text-lg px-3 mb-6'}`}>
+                  <h2
+                    {...categoryTouchHandlers(category.id)}
+                    title={isAdmin ? t.groupMenuHint : undefined}
+                    className={`font-bold flex items-center gap-3 ${isMobile ? 'text-sm px-1 mb-4' : 'text-base sm:text-lg px-3 mb-6'} ${
+                      isAdmin ? 'cursor-context-menu' : ''
+                    }`}
+                  >
                     <span className="w-8 h-8 rounded-xl bg-white/10 border border-white/10 shadow-sm flex items-center justify-center shrink-0 backdrop-blur-sm">
                       {renderIcon(category.icon, undefined, 'w-4.5 h-4.5')}
                     </span>
@@ -625,7 +737,7 @@ export default function Home() {
                           target="_blank"
                           rel="noopener noreferrer"
                           title={bookmark.title}
-                          onContextMenu={(e) => handleContextMenu(e, bookmark)}
+                          onContextMenu={(e) => handleContextMenu(e, bookmark, category.id)}
                           className="flex flex-col items-center justify-center gap-2 rounded-2xl glass hover:bg-white/10 hover:-translate-y-0.5 hover:border-white/15 transition-all duration-300 group min-w-0 p-3 aspect-square"
                         >
                           <div className="w-11 h-11 rounded-[14px] bg-white/10 flex items-center justify-center group-hover:bg-white/15 transition-colors duration-300 shrink-0 shadow-sm border border-white/10">
@@ -646,7 +758,7 @@ export default function Home() {
                           href={bookmark.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onContextMenu={(e) => handleContextMenu(e, bookmark)}
+                          onContextMenu={(e) => handleContextMenu(e, bookmark, category.id)}
                           // 调整了内边距，让卡片更饱满
                           className={`flex items-center rounded-2xl glass hover:bg-white/10 hover:-translate-y-0.5 hover:border-white/15 transition-all duration-300 group min-w-0 ${
                             isMobile ? 'p-3.5' : 'p-4'
@@ -797,45 +909,255 @@ export default function Home() {
         </div>
       )}
 
-      {/* 右键菜单 */}
+      {/* 书签右键菜单：管理员可在此直接删除该链接 */}
       {contextMenu && (
         <div
           className="fixed z-[200] w-48 glass-strong rounded-2xl p-1.5 shadow-2xl border border-white/10 animate-fade-in origin-top-left"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
-            top: Math.min(contextMenu.y, window.innerHeight - 120)
+            top: Math.min(contextMenu.y, window.innerHeight - (isAdmin ? 195 : 120))
           }}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="px-3 py-2 text-[10px] font-bold text-white/30 uppercase tracking-widest border-b border-white/5 mb-1">
-            {t.openMethod}
+            {isAdmin && !contextMenu.bookmark.lanUrl ? t.linkManage : t.openMethod}
+          </div>
+          {contextMenu.bookmark.lanUrl && (
+            <>
+              <button
+                onClick={() => { window.open(contextMenu.bookmark.url, '_blank'); setContextMenu(null); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 text-white/80 hover:text-white transition-all group"
+              >
+                <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors">
+                  <Icons.Globe className="w-4 h-4 text-blue-400" />
+                </div>
+                <div className="text-left">
+                  <div className="text-xs font-bold leading-none mb-1">{t.defaultUrl}</div>
+                  <div className="text-[10px] text-white/30 truncate w-24">{t.defaultUrlDesc}</div>
+                </div>
+              </button>
+              <button
+                onClick={() => { window.open(contextMenu.bookmark.lanUrl, '_blank'); setContextMenu(null); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 text-white/80 hover:text-white transition-all group mt-1"
+              >
+                <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors">
+                  <Icons.Network className="w-4 h-4 text-emerald-400" />
+                </div>
+                <div className="text-left">
+                  <div className="text-xs font-bold leading-none mb-1">{t.lanUrl}</div>
+                  <div className="text-[10px] text-white/30 truncate w-24">{t.lanUrlDesc}</div>
+                </div>
+              </button>
+            </>
+          )}
+          {isAdmin && (
+            <>
+              <div className="h-px bg-white/5 my-1" />
+              <button
+                onClick={() => {
+                  setConfirmDelete({
+                    categoryId: contextMenu.categoryId,
+                    bookmarkId: contextMenu.bookmark.id,
+                    title: contextMenu.bookmark.title,
+                  });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-red-500/10 text-red-300/90 hover:text-red-300 transition-all group"
+              >
+                <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center group-hover:bg-red-500/20 transition-colors">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold">{t.deleteThisLink}</div>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 分组右键菜单：快速添加 / 删除链接 */}
+      {categoryMenu && menuCategory && (
+        <div
+          className="fixed z-[200] w-56 glass-strong rounded-2xl p-1.5 shadow-2xl border border-white/10 animate-fade-in origin-top-left"
+          style={{
+            left: Math.min(categoryMenu.x, window.innerWidth - 232),
+            top: Math.min(categoryMenu.y, window.innerHeight - 150)
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-3 py-2 text-[10px] font-bold text-white/30 uppercase tracking-widest border-b border-white/5 mb-1 truncate">
+            {t.groupActions} · {menuCategory.title}
           </div>
           <button
-            onClick={() => { window.open(contextMenu.bookmark.url, '_blank'); setContextMenu(null); }}
+            onClick={() => {
+              setQuickForm({ title: '', url: '', icon: '', description: '' });
+              setQuickAddCategoryId(menuCategory.id);
+              setCategoryMenu(null);
+            }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 text-white/80 hover:text-white transition-all group"
           >
-            <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors">
-              <Icons.Globe className="w-4 h-4 text-blue-400" />
+            <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors shrink-0">
+              <Plus className="w-4 h-4 text-emerald-400" />
             </div>
             <div className="text-left">
-              <div className="text-xs font-bold leading-none mb-1">{t.defaultUrl}</div>
-              <div className="text-[10px] text-white/30 truncate w-24">{t.defaultUrlDesc}</div>
+              <div className="text-xs font-bold leading-none mb-1">{t.quickAddLink}</div>
+              <div className="text-[10px] text-white/30 truncate w-32">{t.quickAddDesc}</div>
             </div>
           </button>
           <button
-            onClick={() => { window.open(contextMenu.bookmark.lanUrl, '_blank'); setContextMenu(null); }}
+            onClick={() => { setDeleteLinksCategoryId(menuCategory.id); setCategoryMenu(null); }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 text-white/80 hover:text-white transition-all group mt-1"
           >
             <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors">
-              <Icons.Network className="w-4 h-4 text-emerald-400" />
+              <Trash2 className="w-4 h-4 text-red-400" />
             </div>
             <div className="text-left">
-              <div className="text-xs font-bold leading-none mb-1">{t.lanUrl}</div>
-              <div className="text-[10px] text-white/30 truncate w-24">{t.lanUrlDesc}</div>
+              <div className="text-xs font-bold leading-none mb-1">{t.deleteLinks}</div>
+              <div className="text-[10px] text-white/30 truncate w-32">{menuCategory.bookmarks.length} {t.linkCountUnit}</div>
             </div>
           </button>
         </div>
       )}
+
+      {/* 快速添加链接 */}
+      {quickAddCategory && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center px-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-md" onClick={() => setQuickAddCategoryId(null)} />
+          <form
+            onSubmit={handleQuickAdd}
+            className="relative w-full max-w-md glass-modal rounded-3xl p-7 shadow-2xl animate-fade-in-scale text-white"
+          >
+            <button type="button" onClick={() => setQuickAddCategoryId(null)} className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors p-2">
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-3 mb-5">
+              <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-emerald-300">
+                <Plus className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold">{t.quickAddLink}</h3>
+                <p className="text-xs text-white/40 truncate">{t.quickAddTo}「{quickAddCategory.title}」</p>
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-white/60">{t.bookmarkTitle}</label>
+                <input
+                  autoFocus
+                  required
+                  type="text"
+                  value={quickForm.title}
+                  onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })}
+                  placeholder={t.bookmarkTitle}
+                  className="w-full mt-1.5 py-3 px-4 rounded-xl bg-white/5 border border-white/10 outline-none focus:border-emerald-400/60 text-sm text-white placeholder:text-white/25 transition-colors"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-white/60">{t.bookmarkUrl}</label>
+                <input
+                  required
+                  type="text"
+                  value={quickForm.url}
+                  onChange={(e) => setQuickForm({ ...quickForm, url: e.target.value })}
+                  placeholder="https://example.com"
+                  className="w-full mt-1.5 py-3 px-4 rounded-xl bg-white/5 border border-white/10 outline-none focus:border-emerald-400/60 text-sm text-white placeholder:text-white/25 transition-colors"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-white/60">{t.bookmarkIcon}</label>
+                <input
+                  type="text"
+                  value={quickForm.icon}
+                  onChange={(e) => setQuickForm({ ...quickForm, icon: e.target.value })}
+                  placeholder="URL / mdi:film / Lucide / emoji"
+                  className="w-full mt-1.5 py-3 px-4 rounded-xl bg-white/5 border border-white/10 outline-none focus:border-emerald-400/60 text-sm text-white placeholder:text-white/25 transition-colors"
+                />
+                <p className="mt-1.5 text-[11px] text-white/30">{t.autoFaviconTip}</p>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-white/60">{t.bookmarkDesc}</label>
+                <input
+                  type="text"
+                  value={quickForm.description}
+                  onChange={(e) => setQuickForm({ ...quickForm, description: e.target.value })}
+                  placeholder="..."
+                  className="w-full mt-1.5 py-3 px-4 rounded-xl bg-white/5 border border-white/10 outline-none focus:border-emerald-400/60 text-sm text-white placeholder:text-white/25 transition-colors"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-7">
+              <button type="button" onClick={() => setQuickAddCategoryId(null)} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm text-white/80 transition-colors">
+                {t.cancel}
+              </button>
+              <button type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-bold text-white transition-colors">
+                {t.quickAddSubmit}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 删除链接：列出该分组的全部链接 */}
+      {deleteLinksCategory && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center px-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-md" onClick={() => setDeleteLinksCategoryId(null)} />
+          <div className="relative w-full max-w-lg glass-modal rounded-3xl p-6 shadow-2xl animate-fade-in-scale text-white flex flex-col max-h-[80vh]">
+            <button onClick={() => setDeleteLinksCategoryId(null)} className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors p-2">
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-3 mb-5 pr-8">
+              <div className="w-11 h-11 rounded-2xl bg-red-500/10 border border-red-400/20 flex items-center justify-center text-red-300 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold">{t.deleteLinks}</h3>
+                <p className="text-xs text-white/40 truncate">{deleteLinksCategory.title}</p>
+              </div>
+            </div>
+            <div className="space-y-2 overflow-y-auto pr-1 min-h-0">
+              {deleteLinksCategory.bookmarks.length === 0 ? (
+                <div className="py-12 text-center text-sm text-white/40">{t.noLinksHere}</div>
+              ) : (
+                deleteLinksCategory.bookmarks.map((b) => (
+                  <div key={b.id} className="flex items-center gap-3 p-3 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors">
+                    <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+                      {b.icon ? renderIcon(b.icon, b.url, 'w-5 h-5') : <Link2 className="w-4 h-4 text-white/50" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-white/85 truncate">{b.title}</div>
+                      <div className="text-[11px] text-white/35 truncate">{b.url}</div>
+                    </div>
+                    <button
+                      title={t.deleteThisLink}
+                      onClick={() => setConfirmDelete({ categoryId: deleteLinksCategory.id, bookmarkId: b.id, title: b.title })}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-white/50 hover:text-red-300 hover:bg-red-500/10 transition-colors shrink-0 border-0 bg-transparent cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end mt-6">
+              <button onClick={() => setDeleteLinksCategoryId(null)} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm transition-colors">
+                {t.done}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (confirmDelete) deleteBookmark(confirmDelete.categoryId, confirmDelete.bookmarkId);
+        }}
+        title={t.deleteLinkTitle}
+        message={t.deleteConfirmBookmark}
+        confirmText={t.deleteLinks}
+        cancelText={t.cancel}
+        type="danger"
+      />
     </div>
   );
 }
