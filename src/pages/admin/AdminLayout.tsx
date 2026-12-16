@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Outlet, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom';
 import { 
   Settings, Tags, RefreshCw, Home, Menu, X, 
   Palette, MessageCircle, BookOpen, ExternalLink, Github,
@@ -17,10 +17,6 @@ export default function AdminLayout() {
   const { state } = useData();
   const t = TRANSLATIONS[state.settings.language || 'zh-CN'];
   const navigate = useNavigate();
-  const location = useLocation();
-  // 个性化设置页右侧预览使用 sticky 固定：需要由页面（document）滚动，
-  // 因此该页不把 main 设为独立滚动容器；其余后台页保持原有行为
-  const isPersonalization = location.pathname.startsWith('/admin/personalization');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const NAV_ITEMS = [
@@ -43,7 +39,7 @@ export default function AdminLayout() {
   }, [navigate]);
 
   return (
-    <div className="flex min-h-screen bg-[#f8f6f6] text-slate-900 font-sans admin-scrollbar">
+    <div className="flex h-screen overflow-hidden bg-[#f8f6f6] text-slate-900 font-sans admin-scrollbar">
       {/* 移动端遮罩层 */}
       {isMobileMenuOpen && (
         <div
@@ -52,10 +48,12 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* 侧边栏：始终使用 fixed 固定在视口左侧，避免随页面/内容区滚动而上下移动 */}
+      {/* 侧边栏：移动端为 fixed 抽屉；桌面端回到 flex 流并占满视口高度，
+          由于整页不滚动、只有 main 内部滚动，侧边栏天然固定不动 */}
       <aside
         className={`
-          fixed top-0 left-0 h-screen w-64 border-r border-slate-200 bg-white flex flex-col z-50
+          fixed lg:static top-0 left-0 h-screen lg:h-full w-64 shrink-0
+          border-r border-slate-200 bg-white flex flex-col z-50
           transition-transform duration-300 lg:translate-x-0
           ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
@@ -79,8 +77,8 @@ export default function AdminLayout() {
           </Link>
         </div>
 
-        {/* 导航链接 */}
-        <nav className="flex-1 px-4 space-y-1 mt-4">
+        {/* 导航链接：在侧边栏剩余空间内垂直居中 */}
+        <nav className="flex-1 flex flex-col justify-center px-4 space-y-1">
           {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
             <NavLink
               key={to}
@@ -118,8 +116,8 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* 主内容区域：桌面端为固定侧边栏预留 w-64 宽度，避免内容被遮挡 */}
-      <div className="flex-1 min-w-0 flex flex-col lg:ml-64">
+      {/* 主内容区域：与侧边栏同为 flex 子项，桌面端无需再手动预留宽度 */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* 移动端顶栏 */}
         <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
@@ -159,7 +157,8 @@ export default function AdminLayout() {
           </div>
         </div>
 
-        <main className={`flex-1 min-w-0 flex flex-col ${isPersonalization ? '' : 'overflow-auto'}`}>
+        {/* 唯一的滚动容器：页面其余部分全部固定 */}
+        <main className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
           <div className="flex-1">
             <Outlet />
           </div>
