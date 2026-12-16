@@ -52,10 +52,10 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* 侧边栏 */}
+      {/* 侧边栏：始终使用 fixed 固定在视口左侧，避免随页面/内容区滚动而上下移动 */}
       <aside
         className={`
-          fixed lg:sticky top-0 left-0 h-screen w-64 border-r border-slate-200 bg-white flex flex-col z-50
+          fixed top-0 left-0 h-screen w-64 border-r border-slate-200 bg-white flex flex-col z-50
           transition-transform duration-300 lg:translate-x-0
           ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
@@ -118,8 +118,8 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* 主内容区域 */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      {/* 主内容区域：桌面端为固定侧边栏预留 w-64 宽度，避免内容被遮挡 */}
+      <div className="flex-1 min-w-0 flex flex-col lg:ml-64">
         {/* 移动端顶栏 */}
         <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
