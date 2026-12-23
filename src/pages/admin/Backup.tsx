@@ -5,7 +5,7 @@ import { TRANSLATIONS } from '../../i18n/translations.ts';
 import ConfirmModal from '../../components/ConfirmModal.tsx';
 
 export default function Backup() {
-  const { state, importData, exportData, syncToRepo, fetchFromRepo, updateSettings } = useData();
+  const { state, importData, exportData, syncToRepo, fetchFromRepo, updateSettings, autoSyncInfo } = useData();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const t = TRANSLATIONS[state.settings.language || 'zh-CN'];
 
@@ -35,6 +35,7 @@ export default function Backup() {
     try {
       const res = await fetch('/api/sync', {
         headers: { 'x-auth-password': authPassword },
+        cache: 'no-store',
       });
       if (res.ok) {
         setConnStatus('connected');
@@ -346,6 +347,33 @@ export default function Backup() {
               />
             </button>
           </div>
+
+          {state.settings.autoSync && autoSyncInfo.status !== 'idle' && (
+            <div
+              className={`flex items-center gap-2 text-xs mb-6 px-3 py-2 rounded-lg ${
+                autoSyncInfo.status === 'error'
+                  ? 'bg-red-50 text-red-600'
+                  : autoSyncInfo.status === 'pushing'
+                  ? 'bg-slate-100 text-slate-600'
+                  : 'bg-emerald-50 text-emerald-600'
+              }`}
+            >
+              {autoSyncInfo.status === 'pushing' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : autoSyncInfo.status === 'success' ? (
+                <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">
+                {autoSyncInfo.status === 'pushing'
+                  ? t.autoSyncPushing
+                  : autoSyncInfo.status === 'success'
+                  ? `${t.autoSyncSuccess} · ${autoSyncInfo.at ? new Date(autoSyncInfo.at).toLocaleTimeString(state.settings.language || 'zh-CN', { hour12: false }) : ''}`
+                  : `${t.autoSyncError}${autoSyncInfo.message ? `：${autoSyncInfo.message}` : ''}`}
+              </span>
+            </div>
+          )}
 
           {syncStatus !== 'idle' && (
             <div

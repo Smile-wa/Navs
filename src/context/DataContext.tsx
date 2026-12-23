@@ -3,7 +3,7 @@
  * NOTE: 所有数据通过 localStorage 持久化，纯客户端方案，适配静态部署
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 
 export interface Bookmark {
   id: string;
@@ -125,6 +125,22 @@ const defaultState: AppState = {
   updatedAt: 0,
 };
 
+/** 统一获取云端代理鉴权口令，与后台手动同步保持一致 */
+const getAuthPassword = () =>
+  sessionStorage.getItem('yunest_admin_pwd') || (import.meta as any).env.ADMIN_PASSWORD || 'admin1234';
+
+/** 合并云端数据，保留本地填写的 GitHub 凭证（云端推送时会主动清洗 Token） */
+const mergeRemoteState = (remote: any, local: AppState): AppState => ({
+  ...defaultState,
+  ...remote,
+  settings: {
+    ...defaultState.settings,
+    ...(remote.settings || {}),
+    githubToken: local.settings.githubToken || '',
+    githubRepo: local.settings.githubRepo || remote.settings?.githubRepo || '',
+  },
+});
+
 interface DataContextType {
   state: AppState;
   updateSettings: (settings: Partial<Settings>) => void;
@@ -147,6 +163,8 @@ interface DataContextType {
   exportData: () => void;
   syncToRepo: (token?: string, repo?: string) => Promise<boolean>;
   fetchFromRepo: (token?: string, repo?: string) => Promise<boolean>;
+  /** 最近一次自动同步的状态，用于后台提示 */
+  autoSyncInfo: { status: 'idle' | 'pushing' | 'success' | 'error'; at?: number; message?: string };
   isReady: boolean;
 }
 
@@ -217,9 +235,64 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return defaultState;
   });
 
+  // 自动同步状态引用：避免闭包读到过期 state，并防止推送/拉取互相打架
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const lastSyncedAtRef = useRef(0); // 最近一次与云端对齐的 updatedAt
+  const syncInFlightRef = useRef(false);
+  const lastAutoPushErrorRef = useRef(0);
+  const [autoSyncInfo, setAutoSyncInfo] = useState<{ status: 'idle' | 'pushing' | 'success' | 'error'; at?: number; message?: string }>({ status: 'idle' });
+
+  /** 从云端代理或 GitHub 直连拉取最新数据（统一鉴权与凭证保留） */
+  const pullRemoteState = useCallback(async (): Promise<AppState | null> => {
+    const authPassword = getAuthPassword();
+
+    // 1. 优先走边缘代理 /api/sync
+    try {
+      const proxyRes = await fetch('/api/sync', {
+        headers: { 'x-auth-password': authPassword },
+        cache: 'no-store',
+      });
+      if (proxyRes.ok) {
+        const remoteData = await proxyRes.json();
+        if (remoteData && remoteData.code !== 'FILE_NOT_FOUND' && Array.isArray(remoteData.categories)) {
+          return mergeRemoteState(remoteData, stateRef.current);
+        }
+        return null; // 云端尚未初始化，不覆盖本地数据
+      }
+      const errData = await proxyRes.json().catch(() => ({}));
+      if (errData.code && errData.code !== 'NOT_CONFIGURED' && errData.code !== 'UNAUTHORIZED') {
+        console.warn('Navs: 云端代理拉取失败', errData);
+      }
+    } catch { /* 代理不可用，回退客户端直连 */ }
+
+    // 2. 客户端直连 GitHub
+    const token = stateRef.current.settings.githubToken;
+    const repo = stateRef.current.settings.githubRepo;
+    if (!token || !repo) return null;
+
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/contents/data/yunest_data.json`, {
+        cache: 'no-store',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+        },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const content = decodeURIComponent(escape(atob(data.content)));
+        return mergeRemoteState(JSON.parse(content), stateRef.current);
+      }
+    } catch (err) {
+      console.warn('Navs: 客户端直连拉取失败', err);
+    }
+    return null;
+  }, []);
+
   useEffect(() => {
     const initializeData = async () => {
-      let currentUpdatedAt = state.updatedAt;
+      let finalUpdatedAt = stateRef.current.updatedAt;
 
       try {
         const res = await fetch(`/data/default_data.json?t=${Date.now()}`, {
@@ -234,76 +307,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const defaultData = await res.json();
           const hasLocalData = localStorage.getItem('yunest_data');
 
-          if (!hasLocalData || (defaultData.updatedAt && defaultData.updatedAt > currentUpdatedAt)) {
-            console.log('YuNest: 加载项目内置默认数据 (发现更新或初次加载)');
+          if (!hasLocalData || (defaultData.updatedAt && defaultData.updatedAt > finalUpdatedAt)) {
+            console.log('Navs: 加载项目内置默认数据 (发现更新或初次加载)');
             importData(defaultData);
-            currentUpdatedAt = defaultData.updatedAt || Date.now();
+            finalUpdatedAt = defaultData.updatedAt || Date.now();
           }
         }
       } catch (e) {
         console.warn('Failed to load default_data.json', e);
       }
 
-      if (state.settings.githubSync && state.settings.autoSync) {
-        let synced = false;
-
-        try {
-          const authPassword = sessionStorage.getItem('yunest_admin_pwd') || '';
-          const proxyRes = await fetch('/api/sync', {
-            headers: { 'x-auth-password': authPassword },
-          });
-
-          if (proxyRes.ok) {
-            const remoteData = (await proxyRes.json()) as AppState;
-            if (remoteData.updatedAt && remoteData.updatedAt > currentUpdatedAt) {
-              console.log('YuNest: (边缘代理) 发现云端有更新，正在同步...');
-              importData(remoteData);
-              synced = true;
-            } else {
-              console.log('YuNest: (边缘代理) 本地数据已是最新');
-              synced = true;
-            }
-          }
-        } catch (proxyErr) { /* 忽略 */ }
-
-        if (!synced && state.settings.githubToken && state.settings.githubRepo) {
-          try {
-            const token = state.settings.githubToken;
-            const repo = state.settings.githubRepo;
-            const path = 'data/yunest_data.json';
-
-            const response = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-              cache: 'no-store',
-              headers: {
-                'Authorization': `Bearer ${token}`,
-                'Accept': 'application/vnd.github+json',
-              }
-            });
-
-            if (response.ok) {
-              const data = await response.json();
-              const content = decodeURIComponent(escape(atob(data.content)));
-              const remoteData = JSON.parse(content) as AppState;
-
-              if (remoteData.updatedAt && remoteData.updatedAt > currentUpdatedAt) {
-                console.log('YuNest: (客户端直连) 发现云端有更新，正在同步...');
-                remoteData.settings.githubToken = token;
-                remoteData.settings.githubRepo = repo;
-                importData(remoteData);
-              } else {
-                console.log('YuNest: (客户端直连) 本地数据已是最新');
-              }
-            }
-          } catch (err) {
-            console.warn('Auto sync check failed:', err);
-          }
+      if (stateRef.current.settings.githubSync && stateRef.current.settings.autoSync) {
+        const remote = await pullRemoteState();
+        if (remote?.updatedAt && remote.updatedAt > finalUpdatedAt) {
+          console.log('Navs: 发现云端有更新，正在自动拉取...');
+          importData(remote);
+          finalUpdatedAt = remote.updatedAt;
         }
       }
+      // 初始化完成后，当前数据视为「已与云端核对」
+      lastSyncedAtRef.current = finalUpdatedAt;
     };
 
     initializeData().finally(() => setIsReady(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.settings.githubSync, state.settings.autoSync]);
+  }, []);
 
   useEffect(() => {
     if (isReady) {
@@ -499,16 +527,17 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     linkElement.click();
   }, [state]);
 
-  const syncToRepo = useCallback(async (tokenOverride?: string, repoOverride?: string) => {
-    const token = tokenOverride || state.settings.githubToken;
-    const repo = repoOverride || state.settings.githubRepo;
-    const authPassword = sessionStorage.getItem('yunest_admin_pwd') || (import.meta as any).env.ADMIN_PASSWORD || 'admin1234';
+  /** 推送指定快照到云端（供手动推送与自动推送共用） */
+  const pushState = useCallback(async (data: AppState, tokenOverride?: string, repoOverride?: string) => {
+    const token = tokenOverride || data.settings.githubToken;
+    const repo = repoOverride || data.settings.githubRepo;
+    const authPassword = getAuthPassword();
 
     try {
       const proxyRes = await fetch('/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-auth-password': authPassword },
-        body: JSON.stringify(state),
+        body: JSON.stringify(data),
       });
       if (proxyRes.ok) return true;
       const errData = await proxyRes.json().catch(() => ({}));
@@ -523,7 +552,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     const path = 'data/yunest_data.json';
     const branch = 'main';
-    const stateToSave = { ...state, settings: { ...state.settings, githubToken: '', githubRepo: '' } };
+    const stateToSave = { ...data, settings: { ...data.settings, githubToken: '', githubRepo: '' } };
 
     let sha = '';
     const getRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}?ref=${branch}`, {
@@ -565,12 +594,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       throw new Error(err.message || '同步到仓库失败');
     }
     return true;
-  }, [state]);
+  }, []);
+
+  const syncToRepo = useCallback(async (tokenOverride?: string, repoOverride?: string) => {
+    const ok = await pushState(stateRef.current, tokenOverride, repoOverride);
+    lastSyncedAtRef.current = stateRef.current.updatedAt;
+    lastAutoPushErrorRef.current = 0;
+    return ok;
+  }, [pushState]);
 
   const fetchFromRepo = useCallback(async (tokenOverride?: string, repoOverride?: string) => {
     const token = tokenOverride || state.settings.githubToken;
     const repo = repoOverride || state.settings.githubRepo;
-    const authPassword = sessionStorage.getItem('yunest_admin_pwd') || (import.meta as any).env.ADMIN_PASSWORD || 'admin1234';
+    const authPassword = getAuthPassword();
 
     try {
       const proxyRes = await fetch('/api/sync', {
@@ -581,7 +617,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (result.code === 'FILE_NOT_FOUND') {
           throw new Error(result.message || '云端仓库连接正常，尚未初始化数据，请先执行推送');
         }
-        importData(result as AppState);
+        const merged = mergeRemoteState(result, stateRef.current);
+        importData(merged);
+        lastSyncedAtRef.current = merged.updatedAt;
         return true;
       }
       const errData = await proxyRes.json().catch(() => ({}));
@@ -625,8 +663,71 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     parsedData.settings.githubToken = token;
     parsedData.settings.githubRepo = repo;
     importData(parsedData);
+    lastSyncedAtRef.current = parsedData.updatedAt || Date.now();
     return true;
   }, [importData, state.settings.githubToken, state.settings.githubRepo]);
+
+  // 自动推送：开启自动同步后，后台数据变更防抖后自动推送到 GitHub
+  useEffect(() => {
+    if (!isReady || !state.settings.githubSync || !state.settings.autoSync) return;
+    if (state.updatedAt <= lastSyncedAtRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      if (syncInFlightRef.current) return;
+      if (stateRef.current.updatedAt <= lastSyncedAtRef.current) return;
+      // 连续失败时 30 秒内不再重试，避免频繁请求
+      if (Date.now() - lastAutoPushErrorRef.current < 30_000) return;
+
+      syncInFlightRef.current = true;
+      const snapshot = stateRef.current;
+      setAutoSyncInfo({ status: 'pushing' });
+      try {
+        await pushState(snapshot);
+        lastSyncedAtRef.current = snapshot.updatedAt;
+        setAutoSyncInfo({ status: 'success', at: Date.now() });
+        console.log('Navs: 已自动推送数据到 GitHub');
+      } catch (e: any) {
+        lastAutoPushErrorRef.current = Date.now();
+        setAutoSyncInfo({ status: 'error', at: Date.now(), message: e?.message || '同步失败' });
+        console.warn('Navs: 自动推送失败，稍后重试', e);
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [isReady, state, state.settings.githubSync, state.settings.autoSync, pushState]);
+
+  // 自动拉取：定时及页面重新可见时检查云端更新（本地有未推送改动时不覆盖）
+  useEffect(() => {
+    if (!isReady || !state.settings.githubSync || !state.settings.autoSync) return;
+
+    const checkRemote = async () => {
+      if (syncInFlightRef.current) return;
+      if (stateRef.current.updatedAt > lastSyncedAtRef.current) return; // 本地有未推送改动，等推送完成
+      const remote = await pullRemoteState();
+      if (!remote?.updatedAt) return;
+      if (stateRef.current.updatedAt > lastSyncedAtRef.current) return; // 检查期间本地有变化
+      if (remote.updatedAt <= stateRef.current.updatedAt) {
+        lastSyncedAtRef.current = stateRef.current.updatedAt;
+        return;
+      }
+      importData(remote);
+      lastSyncedAtRef.current = remote.updatedAt;
+      setAutoSyncInfo({ status: 'success', at: Date.now() });
+      console.log('Navs: 已自动拉取云端更新');
+    };
+
+    const timer = window.setInterval(checkRemote, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkRemote();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isReady, state.settings.githubSync, state.settings.autoSync, pullRemoteState, importData]);
 
   // 预览模式下使用父窗口推送的数据，其它场景完全不受影响
   const effectiveState: AppState = previewOverride
@@ -661,6 +762,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         exportData,
         syncToRepo,
         fetchFromRepo,
+        autoSyncInfo,
         isReady,
       }}
     >
