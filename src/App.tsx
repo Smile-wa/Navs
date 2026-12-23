@@ -27,9 +27,9 @@ export default function App() {
             {/* 旧壁纸页已并入个性化设置，保留跳转兼容旧链接 */}
             <Route path="wallpaper" element={<Navigate to="/admin/personalization" replace />} />
             
-            {/* 分类管理与书签管理，共用同一个组件，通过传参区分视图 */}
-            <Route path="categories" element={<Bookmarks defaultView="categories" />} />
-            <Route path="bookmarks" element={<Bookmarks defaultView="bookmarks" />} />
+            {/* 分类与书签合并为「分类书签管理」，旧书签路由重定向以兼容旧链接 */}
+            <Route path="categories" element={<Bookmarks />} />
+            <Route path="bookmarks" element={<Navigate to="/admin/categories" replace />} />
             
             <Route path="backup" element={<Backup />} />
             <Route path="feedback" element={<Feedback />} />

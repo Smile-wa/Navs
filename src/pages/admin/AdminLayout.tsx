@@ -6,9 +6,9 @@
 import { useState, useEffect } from 'react';
 import { Outlet, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
-  Settings, Tags, RefreshCw, Home, Menu, X, 
+  Settings, RefreshCw, Home, Menu, X, 
   Palette, MessageCircle, BookOpen, ExternalLink, Github,
-  FolderTree // 分类图标
+  FolderTree // 分类与书签图标
 } from 'lucide-react';
 import { useData } from '../../context/DataContext.tsx';
 import { TRANSLATIONS } from '../../i18n/translations.ts';
@@ -28,8 +28,7 @@ export default function AdminLayout() {
     { to: '/admin/settings', icon: Settings, label: t.basicSettings },
     // 个性化设置：壁纸与背景、玻璃效果、卡片尺寸、小组件
     { to: '/admin/personalization', icon: Palette, label: t.navPersonalization },
-    { to: '/admin/categories', icon: FolderTree, label: '分类管理' },
-    { to: '/admin/bookmarks', icon: Tags, label: '书签管理' },
+    { to: '/admin/categories', icon: FolderTree, label: '分类书签管理' },
     { to: '/admin/backup', icon: RefreshCw, label: t.navBackup },
     { to: '/admin/feedback', icon: MessageCircle, label: t.navFeedback },
   ];
@@ -87,15 +86,15 @@ export default function AdminLayout() {
               to={to}
               onClick={() => setIsMobileMenuOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 ${
+                `flex items-center gap-3 h-11 px-3 rounded-lg transition-all duration-200 ${
                   isActive
                     ? 'bg-[#ec5b13]/10 text-[#ec5b13] font-bold'
                     : 'text-slate-600 hover:bg-[#ec5b13]/5 hover:text-[#ec5b13] font-medium'
                 }`
               }
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-sm">{label}</span>
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="inline-flex items-center text-sm leading-none">{label}</span>
             </NavLink>
           ))}
         </nav>
@@ -106,14 +105,14 @@ export default function AdminLayout() {
             href="https://myblog.xwgt.xyz/"
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between px-3 py-2.5 rounded-lg text-slate-500 hover:bg-[#ec5b13]/5 hover:text-[#ec5b13] transition-all duration-200 font-medium group"
+            className="flex items-center justify-between h-11 px-3 rounded-lg text-slate-500 hover:bg-[#ec5b13]/5 hover:text-[#ec5b13] transition-all duration-200 font-medium group"
             title={t.docsTooltip}
           >
             <div className="flex items-center gap-3">
-              <BookOpen className="w-5 h-5 text-[#ec5b13]" />
-              <span className="text-sm font-semibold">个人博客</span>
+              <BookOpen className="w-5 h-5 text-[#ec5b13] shrink-0" />
+              <span className="inline-flex items-center text-sm font-semibold leading-none">个人博客</span>
             </div>
-            <ExternalLink className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity" />
+            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity" />
           </a>
         </div>
       </aside>
@@ -121,7 +120,7 @@ export default function AdminLayout() {
       {/* 主内容区域 */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* 移动端顶栏 */}
-        <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between px-4 py-3">
+        <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between h-14 px-4">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
