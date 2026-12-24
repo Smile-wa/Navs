@@ -2,6 +2,12 @@
 
 # Navs - 个人导航主页
 
+## 👀 预览 (Preview)
+
+- 🌐 **在线预览地址**：[https://navs.wgt.dpdns.org](https://navs.wgt.dpdns.org)
+
+![Navs 首页预览](screenshots/preview.jpg)
+
 ## ✨ 特性 (Features)
 
 Navs 专注于提供最优雅的起始页体验，所有内容均保存在浏览器本地，无需后台数据库。
