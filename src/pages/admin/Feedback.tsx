@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Github, Mail, User, ExternalLink, Shield, Info, Heart, Copy, Check, FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Github, Mail, User, ExternalLink, Shield, Info, Heart, Copy, Check, FileText, QrCode, X } from 'lucide-react';
 import { useData } from '../../context/DataContext.tsx';
 import { TRANSLATIONS } from '../../i18n/translations.ts';
 import pkg from '../../../package.json';
@@ -8,13 +8,55 @@ export default function Feedback() {
   const { state } = useData();
   const t = TRANSLATIONS[state.settings.language || 'zh-CN'];
   const [copied, setCopied] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [version, setVersion] = useState(pkg.version);
 
   const AUTHOR_INFO = {
     name: 'Smile-wa',
     avatar: 'https://cloudimgs.xwgt.xyz/api/images/%E5%9B%BE%E6%A0%87/R-C.png',
     email: 'xiaowtx2026@outlook.com',
     github: 'https://github.com/Smile-wa',
+    qrCode: 'https://img.xwgt.xyz/file/1797586293128_gongzhonghao.jpg',
   };
+
+  // 版本号跟随 GitHub 仓库最新 Release 标签自动变更，失败时回退至本地 package.json
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+
+    const fetchRepoVersion = async () => {
+      try {
+        const res = await fetch('https://api.github.com/repos/Smile-wa/Navs/releases/latest', {
+          signal: controller.signal,
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (!res.ok) throw new Error('Failed to fetch latest release');
+        const data = await res.json();
+        const tag = typeof data?.tag_name === 'string' ? data.tag_name : '';
+        const matched = tag.match(/^[vV]?(\d+\.\d+\.\d+.*)$/);
+        if (matched) setVersion(matched[1]);
+      } catch {
+        // 网络不可用时保持本地版本号
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    fetchRepoVersion();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!qrOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQrOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [qrOpen]);
 
   const handleCopyEmail = () => {
     navigator.clipboard.writeText(AUTHOR_INFO.email);
@@ -80,6 +122,21 @@ export default function Feedback() {
                   {copied ? t.copied : AUTHOR_INFO.email}
                 </span>
               </button>
+              <button
+                onClick={() => setQrOpen(true)}
+                title={t.viewQrCode}
+                className="w-full flex items-center justify-between p-3 rounded-2xl bg-slate-50 hover:bg-[#ec5b13]/5 transition-colors group/link cursor-pointer border-none"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-xl bg-white shadow-sm font-bold">
+                    <QrCode className="w-4 h-4 text-slate-400 group-hover/link:text-[#ec5b13] transition-colors" />
+                  </div>
+                  <span className="text-sm font-bold text-slate-600">{t.officialAccount}</span>
+                </div>
+                <span className="text-xs font-bold text-slate-400 group-hover/link:text-[#ec5b13] transition-colors">
+                  {t.viewQrCode}
+                </span>
+              </button>
 
             </div>
           </div>
@@ -104,7 +161,7 @@ export default function Feedback() {
             <div>
               <div className="flex items-baseline gap-2 mb-2">
                 <span className="text-3xl font-black text-[#ec5b13] italic">{PROJECT_INFO.name}</span>
-                <span className="text-xs font-bold text-slate-300 tracking-widest uppercase">Version {pkg.version}</span>
+                <span className="text-xs font-bold text-slate-300 tracking-widest uppercase">Version {version}</span>
               </div>
               <p className="text-sm text-slate-500 leading-relaxed font-medium">
                 {PROJECT_INFO.description}
@@ -149,6 +206,40 @@ export default function Feedback() {
           </p>
         </div>
       </section>
+
+      {/* 公众号二维码弹窗 */}
+      {qrOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          onClick={() => setQrOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.officialAccount}
+        >
+          <div
+            className="relative bg-white rounded-3xl p-6 sm:p-8 shadow-2xl max-w-sm w-full flex flex-col items-center text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setQrOpen(false)}
+              className="absolute top-4 right-4 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 transition-colors border-none cursor-pointer"
+              aria-label={t.closeQrCode}
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-2 pt-2">
+              <QrCode className="w-5 h-5 text-[#ec5b13]" />
+              <h4 className="text-lg font-black text-slate-800">{t.officialAccount}</h4>
+            </div>
+            <img
+              src={AUTHOR_INFO.qrCode}
+              alt={t.officialAccount}
+              className="w-56 h-56 sm:w-64 sm:h-64 rounded-2xl object-contain border border-slate-100 bg-white"
+            />
+            <p className="text-xs text-slate-400 font-medium">{t.scanQrCode}</p>
+          </div>
+        </div>
+      )}
 
     </div>
   );
